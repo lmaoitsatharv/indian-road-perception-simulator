@@ -52,12 +52,14 @@ One car in the same town is driven by the two trained models alone. It needs, in
 - The simulation road model checkpoint at `runs/simulation_frozen_20261022_01/best.keras` (SHA-256 `8d8c9fd7...`) and the detector at `runs/detection_train_20261025_02/weights/best.pt` (`f7bb7e4c...`), as recorded in the [model manifest](../models/perception_models.json). The launcher refuses any other checkpoint.
 - Two WSL2 GPU environments under the WSL user's home: `~/.venvs/idd-tf220` (TensorFlow, [requirements-wsl.txt](../requirements-wsl.txt)) for the road model and `~/.venvs/idd-detect` (PyTorch and Ultralytics, [requirements-detection-wsl.txt](../requirements-detection-wsl.txt)) for the detector. `setup/rebuild_wsl_envs.sh`, run inside WSL, builds both and checks the GPU. `PROJECT_WSL_ROAD_PYTHON` and `PROJECT_WSL_DETECTOR_PYTHON` select other interpreters.
 - A Windows `.venv` for the session owner (see [separate runtimes](#separate-python-runtimes)).
+- Optionally, for `-RoadModel town`: the road model fine-tuned on the town at `runs/simulation_town_finetune_20261128_02/best.keras` (`39c261ff...`) and its confirmation record `runs/simulation_confirmation_20261128_01/results.json`. The launcher refuses it unless that record is complete for that checkpoint.
 
 Then, from the repository root:
 
     .\Start_Camera_Driving.ps1                                  # 600 simulated seconds, seed 8101, clear weather
     .\Start_Camera_Driving.ps1 -Destination "Colony junction"   # drive to a place (a name or x,y)
     .\Start_Camera_Driving.ps1 -RLSpeed                         # the learned speed policy picks the speed
+    .\Start_Camera_Driving.ps1 -RoadModel town -Weather wet     # the road model fine-tuned on the town
     .\Start_Camera_Driving.ps1 -SimulationSeconds 300 -Weather dusk
 
 Loading both models in WSL and building the town takes a few minutes. In the viewer, A shows the AI's view full screen, M opens the map to pick a destination and X clears it; the other keys are as in the table above. Each run writes `runs/camera_driving_*/` (manifests, worker logs, status) and a town folder whose `camera_driving/` subfolder holds every decision, saved AI views and contacts. [Camera driving](CAMERA_DRIVING.md) explains the display and the records.

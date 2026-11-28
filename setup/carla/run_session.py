@@ -107,7 +107,8 @@ def main() -> int:
         raise RuntimeError("CARLA package not installed. Run setup/carla/install_package.py after download.")
     installation = json.loads(installation_path.read_text(encoding="utf-8"))
     executable = Path(installation["executable"])
-    if not executable.is_file() or not executable.resolve().is_relative_to(ROOT / "tools/carla"):
+    # (Both sides resolved: a checkout whose tools/ links to another copy's engine still uses its own tools/carla.)
+    if not executable.is_file() or not executable.resolve().is_relative_to((ROOT / "tools/carla").resolve()):
         raise RuntimeError("Invalid CARLA installation path")
     lock = ROOT / "setup/carla/session.lock"
     # A lock left by a run that was closed or crashed is cleared; a live one still refuses.

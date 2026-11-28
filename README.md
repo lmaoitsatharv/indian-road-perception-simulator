@@ -15,6 +15,8 @@ The project combines a locked real-road segmenter, a separate synthetic-road seg
 - **Camera-only driving**: lane keeping from the road model's mask, obstacle handling from detector boxes on flat ground, phantom-box rejection against the road mask, and a stuck-car recovery. The driver's source has no access to the simulator's map, routes or other actors.
 - **Destinations**: click a point or place on the town map. A sat-nav plans on the lane graph, may reach the pin on either side of a two-way street, and turns round with a U-turn when that is shorter. Junctions are driven along a Hybrid A* path planned on the camera's top-down road grid, with turn-taking.
 - **Rear and side cameras** that run only when needed: looking behind before passing and backing up, and watching traffic along the street while turning round.
+- **Wet-weather driving**: the sat-nav's route line checks the kerb the camera follows, so wet pavement taken for road no longer pulls the car off its lane; before a U-turn the car lines up on the lane's centre.
+- **A road model fine-tuned on the town** (opt-in, `-RoadModel town`): trained on frames the town runs saved in clear, overcast, wet and dusk, with labels from the simulator and the map's driving lanes; confirmed on fresh scenes before it may drive.
 - **Learned speed**: a PPO policy picks a fraction of the speed a fixed shield allows (posted limits, stopping curves, junction speeds), trained in a stand-in town and checked in CARLA.
 - Native rule-driven traffic with route following, following gaps, junction rules, pedestrians and a bus service.
 - Offline checks for every behaviour above, which run without CARLA or a GPU.
@@ -31,6 +33,8 @@ The project combines a locked real-road segmenter, a separate synthetic-road seg
 | Destinations | 3 of 3 and 4 of 4 destinations reached, stopping 0.2-0.5 m from each pin; one jaywalker contact per drive | One pair of 900-second drives, seed 8101 |
 | Learned speed | Never over a posted limit (rule driver: 152-156 s over); about a quarter less hard braking | Three seeds of one destination list, against the rule driver |
 | Turning round with side cameras | Turned round in 33 s without contact; held for a real motorcycle coming along the street | One CARLA drive, seed 8101, 26 Nov |
+| Town road model (fine-tuned) | Road IoU 0.80 -> 0.995 (wet 0.79 -> 0.993); near ground taken for road 14% -> 0.2%; fresh generated scenes 0.9954 (current model 0.9972) | 751 frames from four held-out town runs; 480 frames from eight fresh episodes |
+| Driving with the town road model | Every destination reached in clear, overcast, wet and dusk, no contact or reset, the last 8-23% sooner than with the current model | One drive per weather against the same route with the current model, seed 8101, 28 Nov |
 
 The metrics measure different tasks and datasets. Detector results use a project class mapping and filtered validation protocol, not the official full IDD benchmark. The driving results are simulation evidence on a few seeds; they are not a safety result. Read [results and limitations](docs/RESULTS.md) for conditions and underlying records.
 
@@ -62,6 +66,7 @@ The repository contains source, clean notebooks, dependency specifications, mode
 - [Getting started](docs/GETTING_STARTED.md): installation, launchers and external artifacts.
 - [Camera-only driving](docs/CAMERA_DRIVING.md): how the car drives, picks destinations and turns round, with the town results.
 - [Learned speed](docs/RL_SPEED_RESULTS.md): the speed policy, its shield and its results.
+- [Town road model and wet driving](docs/OVERNIGHT_REPORT_20261128.md): the wet-weather fixes, the fine-tuned road model, its confirmation and its drives.
 - [Code map](docs/CODE_MAP.md): primary modules and data flow.
 - [Results](docs/RESULTS.md): measured outcomes and limits.
 - [Project from zero](docs/MILESTONE_2_VIVA_GUIDE.md), [progress report](docs/MILESTONE_2_PROGRESS.md) and [file-by-file guide](docs/FILE_GUIDE.md).

@@ -21,7 +21,10 @@ FORCE_BUDGET_S: float | None = None   # checks set this to force the time limit 
 ARC_M = 1.
 SUB_STEPS = 4
 STEERING_CHANGE_COST = .5
-GUIDE_COST = .3            # per metre of distance from the guide, per metre travelled
+GUIDE_COST = .6            # per metre of distance from the guide, per metre travelled. 0.3 until 28 Nov: a plan cut the
+                           # inside of a sharp left at Market junction where the camera took the corner for road, and
+                           # the car pushed on the kerb (26 Nov run). Offline, 0.6 cuts such a corner 0.51 m instead of
+                           # 0.82 m and still plans round a stopped car; 1.0 ran out of time planning round it
 UNKNOWN_COST = 1.
 GOAL_DISTANCE = 1.
 GOAL_HEADING = math.radians(15.)

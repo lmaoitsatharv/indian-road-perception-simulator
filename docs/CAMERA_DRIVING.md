@@ -28,6 +28,7 @@ Double-click **Start_Camera_Driving.cmd**, or in PowerShell:
 .\Start_Camera_Driving.ps1 -NoReset                # never lift a stuck car back onto its lane
 .\Start_Camera_Driving.ps1 -Check                  # run as fast as the PC allows
 .\Start_Camera_Driving.ps1 -Destination "Colony junction"   # drive there (a place name, or x,y)
+.\Start_Camera_Driving.ps1 -RoadModel town         # the road model fine-tuned on this town (confirmed 28 Nov)
 ```
 
 It takes about 3 minutes to load both models in WSL and build the town. Then the usual town viewer opens:
@@ -98,11 +99,20 @@ Design: [CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md](CAMERA_DRIVING_DESTINAT
   - Routes keep to the kerb lane. A destination on a two-way street can be reached on either side of it, and a route
     may turn round (a U-turn) on a two-way street, 25 m or more from its junctions, when that saves going round the block.
   - It re-plans after a wrong turn or a reset.
-- **Between junctions:** the camera driver follows the left kerb exactly as before.
+- **Between junctions:** the camera driver follows the left kerb exactly as before. With a destination, the sat-nav's
+  route line (the lane's centre) checks that kerb: when the kerb path is more than 1.2 m off the route 4-10 m ahead,
+  the road model has taken something for road (wet pavement) or missed it, and the car follows the route line until
+  they have agreed for 3 s. 27 Nov, wet: the car drove 3.3 m left of its lane on the pavement; with the check, a 600 s
+  wet drive (28 Nov) had no contact, no time off the road and its lane centre within 0.23 m (p90).
 - **Turning round:** it stops where the route turns, waits for a gap in traffic, then turns on full lock forward and
   back between the road's edges (from the sat-nav's map) until it faces the other way. Stalls, parked vehicles and
   people that stay off the road do not hold it up. After 12 moves or 80 s it gives up and the sat-nav re-plans without
-  U-turns. A rear box nearer than 1.5 m counts only if something was seen coming up behind first, at the same place
+  U-turns. A turn that starts with the car already inside the 0.35 m edge strip (a narrow street, the car a little off
+  its lane's centre) keeps 0.1 m from the edges instead: on 28 Nov neither move had room and the car gave up and drove
+  1.3 km round. For the last 20 m before the turn the car follows the lane's centre on the map, not the kerb, so it
+  stops where the turn expects it: in a later wet run that day, wet pavement taken for road put it 0.86 m left of its
+  lane's centre, 9 degrees askew and partly past the map's edge, and the turn gave up again. A corner that starts the
+  turn outside the edge strip anyway may swing up to 0.15 m beyond where it began. A rear box nearer than 1.5 m counts only if something was seen coming up behind first, at the same place
   across the car: phantom boxes over the rear picture held the backing moves. Across the street, traffic along it is beside the car, where only the side
   cameras see it: a move stops where it is while anything on the road within 20 m comes towards the car at 1.2 m/s
   or more ("car coming on the left, 12 m"), until it has stopped or gone by. The first CARLA run (18 Nov) stuck on a
@@ -114,7 +124,9 @@ Design: [CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md](CAMERA_DRIVING_DESTINAT
   cut the inside of a sharp left at Market junction and pushed on a kerb for 29 s, until the town's stall reset.
 - **At junctions:** from 20 m before a junction until the car is back on a street, the driver steers by a Hybrid A* path
   (`integration/india_hybrid_astar.py`):
-  - **What it plans on:** the camera's top-down road grid.
+  - **What it plans on:** the camera's top-down road grid, with a cost for straying from the route line (0.6 per metre
+    off it, per metre driven; 0.3 until 28 Nov, when a plan cut the inside of a sharp left where the camera took the
+    corner for road and the car pushed on the kerb).
   - **Where it aims:** the farthest point of the route the camera can see where the whole car fits. A vehicle or person
     on the route ends the search, so the car follows it rather than planning round it.
   - **How often:** it re-plans every 0.5 s.
@@ -128,7 +140,7 @@ Design: [CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md](CAMERA_DRIVING_DESTINAT
   - `result.json` → `camera_driving.navigation`: destinations reached, re-plans, junction turns (planned or fallback
     frames), plan times and waiting time
 
-**Offline checks:** `setup/verify_camera_destinations.py` (run with `.venv-carla`) passes 67 of 67. These cover:
+**Offline checks:** `setup/verify_camera_destinations.py` (run with `.venv-carla`) passes 71 of 71. These cover:
 
 - **Routes:**
   - every place reaches every other; it turns round only by a U-turn on a two-way street, 25 m or more from a junction
@@ -146,6 +158,9 @@ Design: [CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md](CAMERA_DRIVING_DESTINAT
     along the far lane does not
   - a kerb the map does not show, 0.5 m inside its road edge: the move ends at it and the turn still finishes
   - a motorcycle stopped 3 m behind to one side does not make a phantom box straight behind count (27 Nov)
+  - on a narrow street, stopped 0.2 m off its lane's centre, the first move still has room (28 Nov)
+  - road seen 1.2 m beyond the map's edge (wet pavement): it lines up on its lane's centre and turns round within the
+    map's edges (28 Nov)
 - **Hybrid A\*:**
   - left, right and straight-on turns at a synthetic crossroads in about 30-50 ms each, round a stopped car, and a
     walled-off exit
@@ -154,6 +169,9 @@ Design: [CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md](CAMERA_DRIVING_DESTINAT
 - **Closed loop:**
   - turns end within 0.2 m of the exit lane centre
   - a turn the camera cannot see into still follows the route
+  - road seen 3 m beyond the kerb (wet pavement): the route line keeps the car within 0.05 m of its lane (3.1 m off
+    without the route check); a left turn whose inside corner the camera takes for road: the body stays within 0.51 m
+    of the road (0.82 m with the old route pull)
   - arrival stops within 0.4 m of the pin
   - it waits its turn about 1.8 m short
   - a destination just past or just behind the parked bus

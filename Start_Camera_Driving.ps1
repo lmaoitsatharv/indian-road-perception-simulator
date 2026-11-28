@@ -7,7 +7,8 @@ param(
     [switch]$Check,
     [string]$Destination = '',
     [string]$Destinations = '',
-    [switch]$RLSpeed
+    [switch]$RLSpeed,
+    [ValidateSet('current','town')][string]$RoadModel = 'current'
 )
 $ErrorActionPreference = 'Stop'
 $Quality = if ($Quality -ieq 'Epic') { 'Epic' } else { 'Low' }
@@ -19,5 +20,6 @@ if ($Check) { $ownerArgs += '--check' }
 if ($Destination) { $ownerArgs += "--destination=$Destination" }   # "=": a negative x is not an option
 if ($Destinations) { $ownerArgs += "--destinations=$Destinations" }
 if ($RLSpeed) { $ownerArgs += '--rl-speed' }   # learned speed governor (docs/RL_SPEED_DESIGN_20261112.md)
+if ($RoadModel -ne 'current') { $ownerArgs += "--road-model=$RoadModel" }   # town: fine-tuned road model (docs/OVERNIGHT_REPORT_20261128.md)
 & $ownerPython @ownerArgs
 if ($LASTEXITCODE -ne 0) { Write-Warning 'Inspect the newest runs/camera_driving_* folder and its town result.' }

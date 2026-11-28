@@ -1,6 +1,6 @@
 # Roadmap
 
-The current foundation includes evaluated real/synthetic road segmenters, a 12-class detector, a connected CARLA town with rule-driven traffic, and a car driven by the two models alone that picks destinations, passes, takes junctions and turns round, with an optional learned speed policy. Stages 3, 4, 5 and 7 below are now done in simulation and stage 6 in part; what remains is listed under each. See [results](RESULTS.md) and [camera driving](CAMERA_DRIVING.md) for the evidence.
+The current foundation includes evaluated real/synthetic road segmenters, a 12-class detector, a connected CARLA town with rule-driven traffic, and a car driven by the two models alone that picks destinations, passes, takes junctions and turns round, with an optional learned speed policy. Stages 3, 4, 5 and 7 below are now done in simulation and stage 6 in part; what remains is listed under each. See [results](RESULTS.md) and [camera driving](CAMERA_DRIVING.md) for the evidence. Since then the road model has been fine-tuned on the town in four weathers, confirmed and driven in each ([report](OVERNIGHT_REPORT_20261128.md)); what it cannot show yet is a town it was not trained on, or real roads.
 
 ## 1. Improve and validate object perception
 

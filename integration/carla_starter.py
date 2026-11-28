@@ -31,7 +31,16 @@ VIEWS = {
 def write_json(path: Path, data: dict) -> None:
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    # Windows refuses to replace a file another process has open (a viewer or watcher reading progress.json at
+    # that instant); wait a moment and try again rather than end the run. 28 Nov: a town build died this way.
+    for attempt in range(20):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(.05)
 
 
 def main() -> int:

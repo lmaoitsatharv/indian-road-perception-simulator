@@ -104,8 +104,8 @@ Surface, streetscape, weather and signal modules provide specific scene componen
 
 | File | Purpose |
 | --- | --- |
-| [Launcher](../Start_Camera_Driving.ps1) | Wrapper (and `.cmd`); `-Destination`, `-RLSpeed`, weather and length options. |
-| [Session owner](../setup/run_camera_driving.py) | Checks the two approved checkpoints, starts the WSL model workers, then the town with the camera car. |
+| [Launcher](../Start_Camera_Driving.ps1) | Wrapper (and `.cmd`); `-Destination`, `-RLSpeed`, `-RoadModel`, weather and length options. |
+| [Session owner](../setup/run_camera_driving.py) | Checks the approved checkpoints (the current or, with `--road-model town`, the town road model and its completed confirmation), starts the WSL model workers, then the town with the camera car. |
 | [Model workers](../setup/camera_driving_service.py) | Authenticated local service; [road](../setup/camera_driving_road_worker.py) and [detector](../setup/camera_driving_detector_worker.py) workers answer one picture at a time. |
 | [Road inference](../idd_driving_inference.py) | Fixed-checkpoint simulation road model for driving. |
 | [Perception client](../integration/india_perception_client.py) | Sends each front picture to both workers, plus one rear or side picture to the detector, and waits for the answers. |
@@ -117,6 +117,10 @@ Surface, streetscape, weather and signal modules provide specific scene componen
 | [Learned speed](../integration/india_rl_speed.py) | The shield, observation and numpy policy used by the driver. |
 | [Training and analysis](../rl/) | Stand-in town, PPO training, route export and CARLA run scoring for the learned speed. |
 | [Offline checks](../setup/verify_camera_driving.py) | Synthetic camera checks of driving, passing, the protocol and isolation; [destinations and U-turns](../setup/verify_camera_destinations.py) and [learned speed](../setup/verify_rl_speed.py). |
+| [Town footprint](../setup/build_town_footprint.py) and [town road data](../setup/build_town_road_dataset.py) | The map's driving lanes drawn offline, and training pairs from saved town frames with simulator labels. |
+| [Town fine-tune](../train_town_finetune.py) | Fine-tunes the road model on the town with the original set mixed in; scores base and candidate by weather. |
+| [Town model confirmation](../setup/confirm_town_road_model.py) | Plans fresh episodes and criteria, captures, scores (via [evaluate_carla_road_frames](../setup/evaluate_carla_road_frames.py)) and writes the record driving requires. |
+| [Model comparison](../setup/compare_road_models.py) and [weather diagnostic](../setup/diagnose_road_weather.py) | Side-by-side road masks of two checkpoints; road-model errors by weather on saved town frames. |
 
 The town scene ([combined scene](../integration/india_combined_scene.py)) spawns the camera car's sensors, steps the driver at 20 Hz and records its decisions, views and contacts; its HUD shows what the AI sees.
 

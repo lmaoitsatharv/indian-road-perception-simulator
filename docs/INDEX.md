@@ -14,6 +14,7 @@
 - [Camera driving](CAMERA_DRIVING.md): how to run it, what the car may use, destinations, passing, results and known problems.
 - [Design](CAMERA_DRIVING_DESIGN_20261106.md), [destinations design](CAMERA_DRIVING_DESTINATIONS_DESIGN_20261108.md) (with U-turns, the rear-camera phantom rule and side cameras), [destinations plan](CAMERA_DRIVING_DESTINATIONS_PLAN_20261108.md) and [decisions taken](CAMERA_DRIVING_DESTINATIONS_RULINGS_20261109.md).
 - Learned speed: [design](RL_SPEED_DESIGN_20261112.md), [decisions](RL_SPEED_RULINGS_20261112.md) and [results](RL_SPEED_RESULTS.md).
+- [Town road model and wet driving](OVERNIGHT_REPORT_20261128.md): the wet-weather fixes, the road model fine-tuned on the town, its confirmation and its drives in four weathers.
 
 ## Simulation and control
 

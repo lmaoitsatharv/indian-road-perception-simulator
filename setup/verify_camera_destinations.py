@@ -357,6 +357,32 @@ def driver_checks():
     from india_camera_driver import DriverSettings
     straight_road, divided_road = vcd.straight(-1.5, 4.5), vcd.straight(-1.6, 4.9)
     bus = (60., 70.3, .14 - 1.97, .14 + 1.97, 3.2, "bus", .45)
+    # 27 Nov CARLA run, wet weather: the road model took the wet pavement on the left for road, the car followed the
+    # pavement's far edge and drove 3.3 m left of its lane. Here the camera sees road 3 m beyond the real kerb.
+    wet = vcd.straight(-4.5, 4.5)
+    held = simulate_route(straight_road, route_to(200.), seconds=30., seen_road=wet)
+    loose = simulate_route(straight_road, route_to(200.), seconds=30., seen_road=wet, settings=DriverSettings(route_check_m=99.))
+    clear = simulate_route(straight_road, route_to(200.), seconds=30.)
+    worst = lambda log: max(abs(r.y) for r in log if r.t > 10.)
+    check("route: road seen 3 m beyond the kerb (wet pavement): the route line keeps the car in its lane",
+          worst(held) <= .3 and worst(loose) >= 2. and worst(clear) <= .3,
+          f"largest offset after 10 s: with the route check {worst(held):.2f} m, without {worst(loose):.2f} m, "
+          f"clear road {worst(clear):.2f} m")
+    # 26 Nov CARLA run: a junction plan cut the inside of a sharp left where the camera took the corner for road, and
+    # the car pushed on the kerb. Here a 4 x 3.5 m patch of pavement at the inside corner is seen as road.
+    def corner_seen(x, y):
+        return crossroads_road(x, y) | ((x >= 10.) & (x <= 14.) & (y >= -5.) & (y <= -1.5))
+    log = simulate_route(crossroads_road, route_through("left"), seconds=40., seen_road=corner_seen)
+    deepest = 0.
+    for row in log:
+        c = np.array(body_corners(row))
+        for x, y in np.vstack([c, (c + np.roll(c, -1, axis=0)) / 2]):
+            if not crossroads_road(np.array(x), np.array(y)):
+                deepest = max(deepest, min(14. - x if x < 14. else 99., -1.5 - y if y < -1.5 else 99.))
+    end = pose_after_exit(log, "left")
+    check("route: a left turn where the camera takes the inside corner for road: the body stays within 0.6 m of the road",
+          deepest <= .6 and abs(end.x - 15.5) <= .5, f"deepest {deepest:.2f} m past the real road's edge (0.82 m with the "
+          f"junction planner's earlier route pull); exit x {end.x:.2f}")
     for turn, (gx, heading) in {"right": (18.5, math.pi / 2), "left": (15.5, -math.pi / 2)}.items():
         log = simulate_route(crossroads_road, route_through(turn), seconds=40.)
         end = pose_after_exit(log, turn)
@@ -598,6 +624,28 @@ def uturn_checks():
     took = next((e[0] for e in d.events if e[1] == "uturn_done"), None)
     check("uturn: a kerb the map does not show (0.5 m inside its edge): the move ends at it and the turn still finishes",
           took is not None and stuck, f"turned round at {took} s in {moves(d)} moves; ended by the kerb: {stuck}")
+    # 28 Nov CARLA run: on a 2.8 m lane the car stopped 0.21 m left of the lane's centre (the map's edge 1.4 m from
+    # it), its corners already inside the 0.35 m edge strip; neither move had room and it gave up after 13 moves
+    # in 0.2 s, then drove 1.3 km round. Here the camera's kerb is 0.3 m beyond the map's edge, so the car stops
+    # 0.2 m left of the centre the same way.
+    log, d = simulate_uturn(edges=(-1.4, 4.2), across=2.8, road=vcd.straight(-1.7, 4.2), seconds=70.)
+    took = next((e[0] for e in d.events if e[1] == "uturn_done"), None)
+    ys = [cy for row in log if row.why.startswith("uturn") for _, cy in body_corners(row)]
+    check("uturn: on a narrow street, stopped 0.2 m off its lane's centre, the first move still has room; turns round "
+          "within the map's edges", took is not None and min(ys) >= -1.4 and max(ys) <= 4.2,
+          f"turned round at {took} s in {moves(d)} moves; body y {min(ys):.2f}..{max(ys):.2f} (edges -1.4..4.2)")
+    # 28 Nov second wet run: wet pavement taken for road put the car 0.86 m left of its lane's centre, 9 degrees
+    # askew and partly past the map's edge when it stopped to turn round; it gave up after 13 moves. Here the
+    # camera's road reaches 1.2 m beyond the map's left edge.
+    log, d = simulate_uturn(edges=(-1.4, 4.2), across=2.8, road=vcd.straight(-2.6, 4.2), seconds=70.)
+    took = next((e[0] for e in d.events if e[1] == "uturn_done"), None)
+    stop = next((row for row in log if row.why == "uturn_wait"), None)
+    ys = [cy for row in log if row.why.startswith("uturn") for _, cy in body_corners(row)]
+    check("uturn: road seen 1.2 m beyond the map's edge (wet pavement): lines up on its lane's centre, turns round "
+          "within the map's edges", took is not None and stop is not None and abs(stop.y) <= .2
+          and min(ys) >= -1.4 and max(ys) <= 4.2,
+          f"stopped {stop.y if stop else float('nan'):+.2f} m off the centre; turned round at {took} s in {moves(d)} "
+          f"moves; body y {min(ys):.2f}..{max(ys):.2f} (edges -1.4..4.2)")
     # 18 Nov CARLA rerun: boxes over most of the rear picture with nothing there held the backing moves for about
     # 20 s. These two read exactly as they did there: "bus 0.0 m behind" (cut at the bottom), "autorickshaw 0.7 m".
     from india_camera_driver import Perception

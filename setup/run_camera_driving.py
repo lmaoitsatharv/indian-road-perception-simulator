@@ -28,6 +28,12 @@ from project_runtime import wsl_distribution, wsl_python
 ROAD_CHECKPOINT = "runs/simulation_frozen_20261022_01/best.keras"
 ROAD_SHA = "8d8c9fd7a3880bb69643c4973db8f14c46242c178fae6927d06b5f9d6aaaf8af"
 CONFIRMATION = "runs/simulation_confirmation_20261023_01/results.json"
+# Road models camera driving may load: (checkpoint, sha256, confirmation record). "town": fine-tuned on the connected
+# town (docs/OVERNIGHT_REPORT_20261128.md), confirmed by setup/confirm_town_road_model.py.
+ROAD_MODELS = {"current": (ROAD_CHECKPOINT, ROAD_SHA, CONFIRMATION),
+               "town": ("runs/simulation_town_finetune_20261128_02/best.keras",
+                        "39c261ff17db63747911433baec90d3ff676656c71657787fe26aeb91172a797",
+                        "runs/simulation_confirmation_20261128_01/results.json")}
 DETECTOR = "runs/detection_train_20261025_02/weights/best.pt"
 DETECTOR_SHA = "f7bb7e4c5959520d797dcde5547fdcded9ece1e9651a3e7bd6ffa2273749182c"
 DISTRO = wsl_distribution()
@@ -91,9 +97,13 @@ def check_workers(session, output, count=40):
 
 
 def run(output, *, sim_seconds, seed, weather, quality, auto_reset, check, worker_check=False, destination=None, destinations=None,
-        rl_speed=False, keep_gearbox=False):
+        rl_speed=False, keep_gearbox=False, road_model="current"):
     if sys.platform != "win32":
         raise RuntimeError("Run this owner on Windows; it starts the WSL workers and the CARLA session")
+    road_checkpoint, road_sha, confirmation = ROAD_MODELS[road_model]
+    if not (ROOT / confirmation).is_file() or json.loads((ROOT / confirmation).read_text()).get("status") != "completed" \
+            or json.loads((ROOT / confirmation).read_text()).get("checkpoint_sha256") != road_sha:
+        raise RuntimeError(f"The {road_model} road model has no completed confirmation ({confirmation})")
     output = output.resolve()
     if output.parent != ROOT / "runs" or not output.name.startswith("camera_driving_"):
         raise ValueError("Use a fresh runs/camera_driving_* folder")
@@ -107,7 +117,7 @@ def run(output, *, sim_seconds, seed, weather, quality, auto_reset, check, worke
     output.mkdir(exist_ok=False)
     before = protected()
     rule_driver = {name: sha(ROOT / "integration" / name) for name in ("india_behavior.py",)}
-    if sha(ROOT / ROAD_CHECKPOINT) != ROAD_SHA or sha(ROOT / DETECTOR) != DETECTOR_SHA:
+    if sha(ROOT / road_checkpoint) != road_sha or sha(ROOT / DETECTOR) != DETECTOR_SHA:
         raise RuntimeError("A model checkpoint differs from the approved camera-driving models")
     lock = json.loads((ROOT / "models/segmentation_final_lock.json").read_text())
     catalog = json.loads((ROOT / "models/perception_models.json").read_text())
@@ -117,8 +127,8 @@ def run(output, *, sim_seconds, seed, weather, quality, auto_reset, check, worke
     road_manifest = {"schema": "simulator_camera_driving_v1", "scope": "native_carla_camera_driving",
         "training_allowed": False, "control_allowed": True, "shared_real_deployment_approved": False,
         "input_shape": [512, 512, 3], "normalization": "RGB /127.5 -1 exactly once", "threshold": .5,
-        "checkpoint": ROAD_CHECKPOINT, "checkpoint_sha256": ROAD_SHA,
-        "confirmation": CONFIRMATION, "confirmation_sha256": sha(ROOT / CONFIRMATION),
+        "checkpoint": road_checkpoint, "checkpoint_sha256": road_sha,
+        "confirmation": confirmation, "confirmation_sha256": sha(ROOT / confirmation),
         "base_checkpoint_sha256": lock["checkpoint_sha256"]}
     detector_manifest = {"schema": "carla_camera_driving_detector_v1", "scope": "native_carla_camera_driving",
         "training_allowed": False, "control_allowed": True, "checkpoint": DETECTOR, "checkpoint_sha256": DETECTOR_SHA,
@@ -230,7 +240,7 @@ def run(output, *, sim_seconds, seed, weather, quality, auto_reset, check, worke
         for handle in logs.values():
             handle.close()
         unchanged = protected() == before and all(sha(ROOT / "integration" / n) == h for n, h in rule_driver.items()) \
-            and sha(ROOT / ROAD_CHECKPOINT) == ROAD_SHA and sha(ROOT / DETECTOR) == DETECTOR_SHA
+            and sha(ROOT / road_checkpoint) == road_sha and sha(ROOT / DETECTOR) == DETECTOR_SHA
         state["protected_files_unchanged"] = unchanged
         if not unchanged:
             state.update(status="failed_preserved", error="A protected model or the rule driver changed")
@@ -252,10 +262,13 @@ if __name__ == "__main__":
     parser.add_argument("--destinations", help="Test runs: places separated by ';', the next set 5 s after arriving at the last")
     parser.add_argument("--rl-speed", action="store_true", help="Let the learned speed governor pick the speed (models/rl_speed/policy.npz)")
     parser.add_argument("--keep-gearbox", action="store_true", help="Keep the car's stock automatic gearbox (default: one fixed ratio)")
+    parser.add_argument("--road-model", choices=tuple(ROAD_MODELS), default="current",
+                        help="Road model: the current one, or 'town' (fine-tuned on the connected town; needs its confirmation)")
     args = parser.parse_args()
     if not 10 <= args.sim_seconds <= 1500:
         parser.error("Choose 10..1500 simulated seconds")
     stamp = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%Y%m%dT%H%M%S")
     run(args.output or ROOT / "runs" / ("camera_driving_" + stamp), sim_seconds=args.sim_seconds, seed=args.seed,
         weather=args.weather, quality=args.quality, auto_reset=not args.no_reset, check=args.check, worker_check=args.worker_check,
-        destination=args.destination, destinations=args.destinations, rl_speed=args.rl_speed, keep_gearbox=args.keep_gearbox)
+        destination=args.destination, destinations=args.destinations, rl_speed=args.rl_speed, keep_gearbox=args.keep_gearbox,
+        road_model=args.road_model)

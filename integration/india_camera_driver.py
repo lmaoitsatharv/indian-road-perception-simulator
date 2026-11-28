@@ -120,6 +120,12 @@ class DriverSettings:
     lost_road: float = 2.5
     near_person: float = 2.5
     keep_left_m: float = 1.5
+    # With a destination, the sat-nav's route line (the lane's centre) checks the kerb the camera follows: when the two
+    # disagree by more than this, the road model has mistaken something for road (27 Nov, wet weather: the wet
+    # pavement; the car drove 3.3 m left of its lane) and the car follows the route line until they agree again.
+    route_check_m: float = 1.2
+    route_check_hold_s: float = 3.     # (1 s first: in the 28 Nov wet run the wet kerb hovered at the limit and the car
+                                       # swapped lines about once a second)
     lateral_accel: float = 2.
     brake_decel: float = 2.5
     vehicle_gap: float = 4.
@@ -183,6 +189,9 @@ class DriverSettings:
     uturn_speed: float = .9            # creeping speed of each move
     uturn_steer: float = 1.            # full lock for the turn (normal driving keeps within 0.7)
     uturn_edge_m: float = .35          # end a move this far from the road's edge (any corner of the car)
+    uturn_tight_edge_m: float = .1     # ...or this far, when the turn starts with the car already inside that strip
+    uturn_start_slack_m: float = .15   # a corner that starts the turn outside that strip may go this far beyond where it was
+    uturn_line_up_m: float = 20.       # this far before turning round, follow the lane's centre on the map, not the kerb
     uturn_clear_ahead_m: float = 35.   # no moving vehicle this far ahead (either lane) before starting
     uturn_clear_people_m: float = 12.  # nor a person this close ahead
     uturn_clear_s: float = 1.          # ...for this long
@@ -318,6 +327,7 @@ class CameraDriver:
         self.pass_note, self.pass_note_time = "", -1e9
         self.backing = None         # backing out of an abandoned pass (or off a kerb): the path (odometry) to retrace
         self.pushing_since = None   # throttle on and not moving since (sim_time), for the wedged check
+        self.route_held_since = self.route_held_last = None   # following the route line: the kerb disagreed with it
         self.trail = []             # where the car's centre has been (odometry), every 0.25 m, the last 5 m
         self.wedge_log = []         # times it backed off being wedged
         self.reversing = False      # reverse gear commanded (the car knows its own gear)
@@ -716,6 +726,52 @@ class CameraDriver:
                         "behind_m": max(0., (self.front - 2 * self.half_length) - near_x), "role": "behind"})
         return out
 
+    def _route_check(self, path, pose, sim_time):
+        """Between junctions, with a destination: compare the kerb path (vehicle frame) with the sat-nav's route line
+        4-10 m ahead. When they are more than route_check_m apart, the road model has taken something beside the road
+        for road (or missed road), so return the route line to follow instead (held route_check_hold_s after they
+        agree again); else None."""
+        s, nav, u = self.settings, self.nav, self.uturn
+        if u is not None and u["phase"] == "approach" and u["in_m"] <= s.uturn_line_up_m:
+            # About to turn round: line up on the lane's centre in the turn's own street frame (the map's), where
+            # the turn expects the car, rather than on a kerb the road model may misplace. 28 Nov wet run: wet
+            # pavement taken for road put the car 0.86 m left of its lane's centre and 9 degrees askew, partly past
+            # the map's edge; neither move had room, and it gave up and drove 1.4 km round.
+            x0, y0, yaw0 = u["frame"]
+            along = self._street_frame(pose)[0]
+            a = along + np.arange(.5, 16.01, .5)
+            self.route_held_since = self.route_held_last = None
+            return to_vehicle(np.stack([x0 + a * math.cos(yaw0), y0 + a * math.sin(yaw0)], axis=1), pose)
+        turning = u is not None and u["phase"] != "approach"   # across the street: nothing to compare
+        if (nav is None or nav.get("mode", "lane") != "lane" or nav.get("guide_odo") is None or self.junction is not None
+                or self.pass_hold is not None or self.backing is not None or turning or len(nav["guide_odo"]) < 2):
+            if turning:
+                self.route_held_since = self.route_held_last = None
+            return None
+        guide = to_vehicle(nav["guide_odo"], pose)
+        k = int(np.argmin(np.hypot(guide[:, 0], guide[:, 1])))
+        guide = guide[k:]
+        turn = np.nonzero(np.diff(guide[:, 0]) <= 0.)[0]   # where the line stops running ahead (a U-turn)
+        guide = guide[:turn[0] + 1] if len(turn) else guide
+        if len(guide) < 2 or guide[-1, 0] < 10.:
+            return None
+        check = np.array([4., 6., 8., 10.])
+        apart = np.abs(np.interp(check, path[:, 0], path[:, 1]) - np.interp(check, guide[:, 0], guide[:, 1]))
+        if float(np.median(apart)) > s.route_check_m:
+            if getattr(self, "route_held_since", None) is None:
+                self._event(sim_time, "route_held", f"the kerb it sees is {float(np.median(apart)):.1f} m off the route: "
+                            "following the route line")
+            self.route_held_since, self.route_held_last = getattr(self, "route_held_since", None) or sim_time, sim_time
+        elif getattr(self, "route_held_last", None) is None or sim_time - self.route_held_last > s.route_check_hold_s:
+            if getattr(self, "route_held_since", None) is not None:
+                self._event(sim_time, "route_released", "the kerb agrees with the route again")
+            self.route_held_since = self.route_held_last = None
+            return None
+        xs = np.arange(.5, 16.01, .5)
+        slope = (guide[-1, 1] - guide[-2, 1]) / max(1e-6, guide[-1, 0] - guide[-2, 0])
+        ys = np.where(xs <= guide[-1, 0], np.interp(xs, guide[:, 0], guide[:, 1]), guide[-1, 1] + slope * (xs - guide[-1, 0]))
+        return np.stack([xs, ys], axis=1)
+
     def _side_obstacles(self, view, boxes):
         """Side-camera boxes on flat ground. The ground under the box's bottom corners (vehicle frame) is its near
         edge; the thing is taken to reach on 2 m (a person 0.5 m) away from the camera."""
@@ -954,6 +1010,7 @@ class CameraDriver:
             reach = self._fit_reach + 1.
             slope = float(np.polyval(np.polyder(coef), reach))
             fitted = np.where(xs <= reach, np.polyval(coef, xs), np.polyval(coef, reach) + slope * (xs - reach))
+            kerb_path = np.stack([xs, fitted], axis=1)   # this frame's kerb alone, for the route check
             if self.path is not None and sim_time - self.path_time < .5:
                 fitted = s.blend * previous(xs) + (1 - s.blend) * fitted
             path = np.stack([xs, fitted], axis=1)
@@ -963,6 +1020,10 @@ class CameraDriver:
             path = path[np.argsort(path[:, 0])]
         else:
             path = np.stack([xs, np.zeros_like(xs)], axis=1)
+        route_line = self._route_check(kerb_path, pose, sim_time) if not lost else None
+        if route_line is not None:
+            path = route_line
+            self.path, self.path_time = to_odometry(path, pose), sim_time
 
         def path_y(x):
             """Target line at forward distance x; straight extension beyond its end."""
@@ -1788,7 +1849,13 @@ class CameraDriver:
         theta2 = theta + direction * reach * k
         rear = side - self.wheelbase / 2 * math.sin(theta) + direction * reach * math.sin((theta + theta2) / 2)
         side2 = rear + self.wheelbase / 2 * math.sin(theta2)
-        lo, hi = -u["left"] + s.uturn_edge_m, u["right"] - s.uturn_edge_m
+        margin = s.uturn_tight_edge_m if u.get("tight") else s.uturn_edge_m
+        lo, hi = -u["left"] + margin, u["right"] - margin
+        if u.get("start_sides") is not None:
+            # A corner that began the turn outside the strip (the car stopped askew, part over the edge) may swing a
+            # little farther, not stop every move: on full lock the tail swings out a few millimetres a step.
+            lo = min(lo, u["start_sides"][0] - s.uturn_start_slack_m)
+            hi = max(hi, u["start_sides"][1] + s.uturn_start_slack_m)
         for now, then in zip(self._corner_sides(side, theta), self._corner_sides(side2, theta2)):
             if (then > hi and then > now) or (then < lo and then < now):
                 return False
@@ -1943,8 +2010,14 @@ class CameraDriver:
             if why is None:
                 u["clear_since"] = u["clear_since"] if u["clear_since"] is not None else sim_time
                 if sim_time - u["clear_since"] >= s.uturn_clear_s and abs(self.steer - lock) < .1 and speed < .1:
-                    u.update(phase="forward", moves=1, move_from=u["travelled"], blocked_since=None)
-                    self._event(sim_time, "uturn_move", "forward across the road")
+                    corners = self._corner_sides(side, theta)
+                    # Already inside the edge strip (a narrow street, the car a little off its lane's centre): turn
+                    # within s.uturn_tight_edge_m of the road's edges instead. 28 Nov: 0.21 m left of centre and 3
+                    # degrees askew on a 2.8 m lane, neither move had room; 13 moves in 0.2 s, then a 1.3 km detour.
+                    u["tight"] = min(corners) < -u["left"] + s.uturn_edge_m or max(corners) > u["right"] - s.uturn_edge_m
+                    u.update(phase="forward", moves=1, move_from=u["travelled"], blocked_since=None,
+                             start_sides=(min(corners), max(corners)))
+                    self._event(sim_time, "uturn_move", "forward across the road" + (" (close to the road's edge)" if u["tight"] else ""))
                     phase = "forward"
                 detail = "clear: turning the wheel"
             else:
